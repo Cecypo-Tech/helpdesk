@@ -41,7 +41,7 @@
         v-for="n in notificationStore.data"
         :key="n.name"
         class="flex cursor-pointer items-start gap-3.5 px-5 py-2.5 hover:bg-surface-gray-2"
-        :to="getRoute(n)"
+        :to="notificationRoute(n)"
         @click="
           () => {
             handleNotificationClick(n);
@@ -126,6 +126,7 @@ import { dayjs } from "@/dayjs";
 import { useNotificationStore } from "@/stores/notification";
 import { useSidebarStore } from "@/stores/sidebar";
 import { Notification } from "@/types";
+import { notificationRoute } from "@/utils/notificationRoute";
 import { onClickOutside } from "@vueuse/core";
 import { ref } from "vue";
 
@@ -151,58 +152,6 @@ function handleNotificationClick(n: Notification) {
     notificationStore.readByName(n.name);
   } else {
     notificationStore.read(n.reference_ticket);
-  }
-}
-
-function getRoute(n: Notification) {
-  switch (n.notification_type) {
-    case "Mention":
-      return {
-        name: "TicketAgent",
-        params: {
-          ticketId: n.reference_ticket,
-        },
-        hash: "#comment-" + n.reference_comment,
-      };
-    case "Assignment":
-      return {
-        name: "TicketAgent",
-        params: {
-          ticketId: n.reference_ticket,
-        },
-      };
-    case "Reaction":
-      return {
-        name: "TicketAgent",
-        params: {
-          ticketId: n.reference_ticket,
-        },
-        hash: n.reference_comment
-          ? "#comment-" + n.reference_comment
-          : undefined,
-      };
-    case "WhatsApp":
-      // WA Line conversations mostly have no ticket, so routing to TicketAgent
-      // unconditionally would navigate to an undefined ticket id. Open the
-      // conversation itself when that is what the notification refers to.
-      if (n.reference_wa_jid && n.reference_wa_line) {
-        return {
-          name: "WhatsAppChat",
-          params: { lineName: n.reference_wa_line },
-          query: { jid: n.reference_wa_jid },
-        };
-      }
-      return {
-        name: "TicketAgent",
-        params: {
-          ticketId: n.reference_ticket,
-        },
-      };
-    case "Task":
-      return {
-        name: "TasksAgent",
-        query: { view: "team-health" },
-      };
   }
 }
 </script>

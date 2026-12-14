@@ -2,7 +2,7 @@
   <Transition name="slide-up">
     <div
       v-if="visible && dueTasks.length"
-      class="fixed bottom-4 right-4 z-50 w-72 rounded-xl shadow-2xl border border-outline-gray-2 overflow-hidden bg-surface-white"
+      class="fixed bottom-4 right-4 z-50 w-72 max-w-[calc(100vw-2rem)] rounded-xl shadow-2xl border border-outline-gray-2 overflow-hidden bg-surface-white"
     >
       <!-- Header -->
       <div class="flex items-center justify-between px-3 py-2.5 bg-ink-gray-9">
@@ -22,7 +22,7 @@
       </div>
 
       <!-- Task list -->
-      <div class="max-h-80 overflow-y-auto divide-y divide-outline-gray-1">
+      <div class="max-h-[min(20rem,calc(100dvh-6rem))] overflow-y-auto divide-y divide-outline-gray-1">
         <div v-for="task in dueTasks" :key="task.name" class="px-3 py-2.5">
           <!-- Title -->
           <button

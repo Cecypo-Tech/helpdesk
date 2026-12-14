@@ -5,9 +5,11 @@
       <MobileAppHeader />
       <slot />
     </div>
+    <TaskDueAlertPanel />
   </div>
 </template>
 <script setup>
 import MobileSidebar from "./MobileSidebar.vue";
 import MobileAppHeader from "./MobileAppHeader.vue";
+import TaskDueAlertPanel from "@/components/TaskDueAlertPanel.vue";
 </script>
