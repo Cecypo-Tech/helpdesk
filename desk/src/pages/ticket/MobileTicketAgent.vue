@@ -73,34 +73,8 @@
                 v-if="tab.name === 'whatsapp'"
                 :ticketId="String(ticket.data?.name)"
               />
-              <div v-else-if="tab.name === 'details'">
-                <!-- ticket contact info -->
-                <TicketAgentContact
-                  :contact="ticket.data.contact"
-                  :ticketId="ticket.data.name"
-                  @email:open="communicationAreaRef.toggleEmailBox()"
-                />
-                <!-- feedback component -->
-                <TicketFeedback
-                  v-if="ticket.data.feedback_rating"
-                  class="border-b px-6 py-3 text-base text-gray-600"
-                  :ticket="ticket.data"
-                />
-                <!-- SLA Section -->
-                <h3 class="px-6 pt-3 font-semibold text-base">
-                  {{ __("SLA") }}
-                </h3>
-                <TicketAgentDetails :ticket="ticket.data" />
-                <!-- Ticket Fields -->
-                <h3 class="px-6 pt-3 font-semibold text-base">
-                  {{ __("Details") }}
-                </h3>
-                <TicketAgentFields
-                  :ticket="ticket.data"
-                  @update="({ field, value }) => updateTicket(field, value)"
-                  class="!border-0"
-                />
-              </div>
+              <!-- The fork's desktop sidebar (Details / Contact / Tasks) -->
+              <TicketSidebar v-else-if="tab.name === 'details'" embedded />
 
               <!-- Rest Activities -->
               <TicketAgentActivities
@@ -238,8 +212,16 @@ import {
 import { TicketAgentActivities } from "@/components/ticket";
 import WhatsAppChatTab from "@/components/whatsapp/WhatsAppChatTab.vue";
 
-import TicketAgentDetails from "@/components/ticket/TicketAgentDetails.vue";
-import TicketAgentFields from "@/components/ticket/TicketAgentFields.vue";
+import TicketSidebar from "@/components/ticket-agent/TicketSidebar.vue";
+import { useTicket } from "@/composables/useTicket";
+import {
+  ActivitiesSymbol,
+  AssigneeSymbol,
+  CustomizationSymbol,
+  RecentSimilarTicketsSymbol,
+  TicketContactSymbol,
+  TicketSymbol,
+} from "@/types";
 import { setupCustomizations } from "@/composables/formCustomisation";
 import { useScreenSize } from "@/composables/screen";
 import { globalStore } from "@/stores/globalStore";
@@ -285,6 +267,38 @@ provide("makeCall", () => {
   });
 });
 provide("ticketId", props.ticketId);
+
+// Same injections TicketAgent.vue provides; TicketSidebar's tabs need them.
+const ticketComposable = computed(() => useTicket(props.ticketId));
+provide(
+  TicketSymbol,
+  computed(() => ticketComposable.value.ticket)
+);
+provide(
+  AssigneeSymbol,
+  computed(() => ticketComposable.value.assignees)
+);
+provide(
+  TicketContactSymbol,
+  computed(() => ticketComposable.value.contact)
+);
+const customizations = createResource({
+  url: "helpdesk.helpdesk.doctype.hd_ticket.api.get_ticket_customizations",
+  cache: ["HD Ticket", "customizations"],
+  auto: true,
+});
+provide(
+  CustomizationSymbol,
+  computed(() => customizations)
+);
+provide(
+  RecentSimilarTicketsSymbol,
+  computed(() => ticketComposable.value.recentSimilarTickets)
+);
+provide(
+  ActivitiesSymbol,
+  computed(() => ticketComposable.value.activities)
+);
 
 const { isMobileView } = useScreenSize();
 const { $dialog } = globalStore();

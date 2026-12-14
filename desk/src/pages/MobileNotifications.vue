@@ -27,18 +27,27 @@
       v-for="n in notificationStore.data"
       :key="n.name"
       class="flex cursor-pointer items-start gap-3.5 px-5 py-2.5 hover:bg-gray-100"
-      :to="getRoute(n)"
-      @click="
-        () => {
-          notificationStore.read(n.reference_ticket);
-        }
-      "
+      :to="notificationRoute(n)"
+      @click="() => markRead(n)"
     >
-      <UserAvatar :name="n.user_from" />
+      <div
+        v-if="n.notification_type === 'WhatsApp'"
+        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-green-100 text-green-600"
+      >
+        <WhatsAppIcon class="h-4 w-4" />
+      </div>
+      <UserAvatar v-else :name="n.user_from" />
       <div>
         <div class="mb-2 leading-5">
           <span class="space-x-1 text-gray-700">
-            <span class="font-medium text-gray-900">{{ n.user_from }}</span>
+            <span
+              v-if="
+                (n.notification_type !== 'Reaction' || !n.message) &&
+                !['Task', 'WhatsApp'].includes(n.notification_type)
+              "
+              class="font-medium text-gray-900"
+              >{{ n.user_from }}</span
+            >
             <span v-if="n.notification_type === 'Mention'">{{
               __("mentioned you in ticket")
             }}</span>
@@ -46,9 +55,14 @@
               __("assigned you a ticket")
             }}</span>
             <span v-if="n.notification_type === 'Reaction'">{{
-              __("has reopened the ticket")
+              n.message || __("has reopened the ticket")
             }}</span>
-            <span class="font-medium text-gray-900">{{
+            <span
+              v-if="['WhatsApp', 'Task'].includes(n.notification_type)"
+              class="text-sm text-gray-600"
+              >{{ n.message }}</span
+            >
+            <span v-if="n.reference_ticket" class="font-medium text-gray-900">{{
               n.reference_ticket
             }}</span>
           </span>
@@ -68,6 +82,28 @@
       {{ __("No new notifications") }}
     </div>
   </div>
+  <!-- Push opt-in: the desktop bell panel has the same block; without it a
+       phone never asks for permission and never subscribes to push. -->
+  <div
+    v-if="
+      notificationStore.pushSupported &&
+      notificationStore.pushPermissionStatus !== 'granted'
+    "
+    class="border-t px-5 py-3"
+  >
+    <div
+      v-if="notificationStore.pushPermissionStatus === 'denied'"
+      class="text-center text-xs text-gray-500"
+    >
+      {{ __("Notifications blocked. Enable them in your browser settings to receive mobile alerts.") }}
+    </div>
+    <Button
+      v-else
+      class="w-full"
+      :label="__('Enable mobile notifications')"
+      @click="notificationStore.requestPushPermission()"
+    />
+  </div>
 </template>
 <script setup lang="ts">
 import { Breadcrumbs, Tooltip } from "frappe-ui";
@@ -78,6 +114,8 @@ import { onClickOutside } from "@vueuse/core";
 import { dayjs } from "@/dayjs";
 import { Notification } from "@/types";
 import { UserAvatar } from "@/components";
+import WhatsAppIcon from "@/components/icons/WhatsAppIcon.vue";
+import { notificationRoute } from "@/utils/notificationRoute";
 import LucideBell from "~icons/lucide/bell";
 import { __ } from "@/translation";
 const notificationStore = useNotificationStore();
@@ -94,24 +132,9 @@ onClickOutside(
   }
 );
 
-function getRoute(n: Notification) {
-  switch (n.notification_type) {
-    case "Mention":
-      return {
-        name: "TicketAgent",
-        params: {
-          ticketId: n.reference_ticket,
-        },
-        hash: "#" + n.reference_comment,
-      };
-    case "Assignment":
-    case "Reaction":
-      return {
-        name: "TicketAgent",
-        params: {
-          ticketId: n.reference_ticket,
-        },
-      };
-  }
+function markRead(n: Notification) {
+  if (n.read) return;
+  if (n.notification_type === "Task") notificationStore.readByName(n.name);
+  else notificationStore.read(n.reference_ticket);
 }
 </script>

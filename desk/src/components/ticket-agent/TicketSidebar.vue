@@ -1,5 +1,10 @@
 <template>
-  <Resizer class="flex flex-col border-l" side="right">
+  <component
+    :is="embedded ? 'div' : Resizer"
+    class="flex flex-col"
+    :class="{ 'border-l': !embedded }"
+    side="right"
+  >
     <!-- Tab bar — custom render so Tasks tab can carry a count badge -->
     <div class="flex shrink-0 border-b border-outline-gray-2 px-4 pt-3">
       <button
@@ -31,7 +36,7 @@
         @countChange="taskCount = $event"
       />
     </div>
-  </Resizer>
+  </component>
 </template>
 
 <script setup lang="ts">
@@ -40,6 +45,9 @@ import Resizer from "../Resizer.vue";
 import TicketContactTab from "./TicketContactTab.vue";
 import TicketDetailsTab from "./TicketDetailsTab.vue";
 import TicketTasksTab from "./TicketTasksTab.vue";
+
+// embedded: rendered inside the mobile ticket's Details tab, full width, no resizer
+defineProps<{ embedded?: boolean }>();
 
 const currentTab = ref("details");
 const taskCount = ref(0);
