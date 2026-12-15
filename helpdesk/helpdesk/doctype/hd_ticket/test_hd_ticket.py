@@ -7,11 +7,13 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, get_datetime, getdate, now_datetime
 
+from helpdesk.helpdesk.doctype.hd_saved_reply.test_hd_saved_reply import make_team
 from helpdesk.helpdesk.doctype.hd_ticket.api import (
     merge_ticket,
     show_outside_hours_banner,
     split_ticket,
 )
+from helpdesk.helpdesk.doctype.hd_ticket.hd_ticket import has_permission, permission_query
 from helpdesk.test_utils import (
     add_comment,
     add_holiday,
@@ -704,6 +706,110 @@ class TestHDTicket(IntegrationTestCase):
         with self.freeze_time(next_working_day):
             banner_shown = show_outside_hours_banner(ticket.name)["show"]
             self.assertFalse(banner_shown)
+
+    # -- ported from frappe/helpdesk: permission + SLA fixes -------------------
+
+    def test_outside_hours_banner_needs_read_permission(self):
+        # upstream 532ac1704: any signed-in user could probe any ticket id
+        other = "other_customer@test.com"
+        frappe.get_doc(
+            {"doctype": "User", "first_name": "Other", "email": other}
+        ).insert(ignore_if_duplicate=True)
+        ticket = make_ticket(raised_by=non_agent)
+        try:
+            frappe.set_user(other)
+            with self.assertRaises(frappe.PermissionError):
+                show_outside_hours_banner(ticket.name)
+            frappe.set_user(non_agent)
+            show_outside_hours_banner(ticket.name)  # the raiser still can
+        finally:
+            frappe.set_user("Administrator")
+
+    def test_permission_check_answers_for_passed_user_not_session(self):
+        # upstream 9a8adfa44: a check on behalf of another user used the session's teams
+        make_team("Perm Team A", members=[agent])
+        make_team("Perm Team B", members=[agent2])
+        frappe.db.set_single_value("HD Settings", "restrict_tickets_by_agent_group", 1)
+        self.addCleanup(
+            frappe.db.set_single_value,
+            "HD Settings",
+            "restrict_tickets_by_agent_group",
+            0,
+        )
+        ticket = make_ticket(agent_group="Perm Team B", raised_by=non_agent)
+
+        try:
+            frappe.set_user(agent2)
+            self.assertTrue(has_permission(ticket, user=agent2))
+            self.assertFalse(has_permission(ticket, user=agent))
+            self.assertNotIn("Perm Team B", permission_query(agent) or "")
+        finally:
+            frappe.set_user("Administrator")
+
+    def test_hold_time_deducted_when_resolved_straight_from_paused(self):
+        # upstream 935dcd287: the hold closed by the resolving save was never deducted
+        date = get_current_week_monday(hours=12)
+        with self.freeze_time(date):
+            ticket = make_ticket(priority="High")
+
+        ticket.reload()
+        with self.freeze_time(add_to_date(date, minutes=30)):
+            ticket.status = "Replied"
+            ticket.save()
+            self.assertEqual(ticket.agreement_status, "Paused")
+
+        ticket.reload()
+        with self.freeze_time(add_to_date(date, hours=2, minutes=30)):
+            ticket.status = "Resolved"
+            ticket.save()
+            ticket.reload()
+            self.assertEqual(ticket.total_hold_time, 2 * 60 * 60)
+            # 2h30m elapsed, 2h of it on hold
+            self.assertEqual(ticket.resolution_time, 30 * 60)
+
+    def test_resolution_time_kept_when_closed_ticket_set_back_to_resolved(self):
+        # upstream 0bb807077: moving between resolved statuses is not a reopen
+        date = get_current_week_monday(hours=12)
+        with self.freeze_time(date):
+            ticket = make_ticket(priority="High")
+
+        for minutes, status in ((60, "Resolved"), (90, "Closed"), (180, "Resolved")):
+            ticket.reload()
+            with self.freeze_time(add_to_date(date, minutes=minutes)):
+                ticket.status = status
+                ticket.save()
+
+        ticket.reload()
+        self.assertEqual(ticket.resolution_time, 60 * 60)
+        self.assertFalse(ticket.total_hold_time)
+
+    def test_agreement_status_stays_paused_past_the_deadlines(self):
+        # upstream 9ca4b1098: an on-hold ticket was judged against now
+        date = get_current_week_monday(hours=12)
+        with self.freeze_time(date):
+            ticket = make_ticket(priority="Urgent")
+
+        ticket.reload()
+        with self.freeze_time(add_to_date(date, minutes=10)):
+            ticket.status = "Replied"
+            ticket.save()
+
+        ticket.reload()
+        with self.freeze_time(add_to_date(date, days=7)):
+            ticket.subject = "Edited while on hold"
+            ticket.save()
+            self.assertEqual(ticket.agreement_status, "Paused")
+
+    def test_agreement_status_keeps_a_breach_from_before_the_hold(self):
+        date = get_current_week_monday(hours=12)
+        with self.freeze_time(date):
+            ticket = make_ticket(priority="Urgent")
+
+        ticket.reload()
+        with self.freeze_time(add_to_date(date, hours=6)):
+            ticket.status = "Replied"
+            ticket.save()
+            self.assertEqual(ticket.agreement_status, "Failed")
 
     def tearDown(self):
         remove_holidays()

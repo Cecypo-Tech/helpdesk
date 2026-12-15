@@ -190,8 +190,10 @@ class HDServiceLevelAgreement(Document):
             return
 
         self.set_first_response_time(doc)
-        self.set_resolution_date(doc)
+        # hold first: resolving straight out of a paused status closes the hold
+        # window in this same save, and resolution time must deduct it
         self.set_hold_time(doc)
+        self.set_resolution_date(doc)
 
     def set_first_response_time(self, doc: Document):
         start_at = doc.service_level_agreement_creation
@@ -213,6 +215,9 @@ class HDServiceLevelAgreement(Document):
             doc.resolution_date = None
             doc.resolution_time = None
             return
+        # moving between resolved statuses keeps the original resolution (upstream 4af5fac05)
+        if doc.resolution_date and not doc.has_value_changed("status_category"):
+            return
         doc.resolution_date = now_datetime()
         start_at = doc.service_level_agreement_creation
         end_at = doc.resolution_date
@@ -231,7 +236,10 @@ class HDServiceLevelAgreement(Document):
         next_state = doc.get("status")
         was_paused = prev_state in paused_statuses
         is_paused = next_state in paused_statuses
-        paused_since = doc.on_hold_since or doc_old.get("resolution_date")
+        paused_since = doc.on_hold_since
+        if not paused_since and doc.get("status_category") != "Resolved":
+            # time spent resolved counts as hold only when the ticket is reopened
+            paused_since = doc_old.get("resolution_date")
         if is_paused and not was_paused:
             doc.response_by = doc.resolution_by if doc.first_responded_on else None
             doc.resolution_date = None
@@ -279,28 +287,35 @@ class HDServiceLevelAgreement(Document):
 
     def handle_agreement_status(self, doc: Document):
         is_failed = self.is_first_response_failed(doc) or self.is_resolution_failed(doc)
-        options = {
-            "Fulfilled": True,
-            "Resolution Due": self.apply_sla_for_resolution and not doc.resolution_date,
-            "First Response Due": not doc.first_responded_on,
-            "Failed": is_failed,
-            "Paused": doc.on_hold_since,
-        }
-        for status in options:
-            if options[status]:
-                doc.agreement_status = status
+
+        # a breach is final: it outranks Paused (upstream a433538aa)
+        if is_failed:
+            doc.agreement_status = "Failed"
+        elif doc.on_hold_since:
+            doc.agreement_status = "Paused"
+        elif not doc.first_responded_on:
+            doc.agreement_status = "First Response Due"
+        elif self.apply_sla_for_resolution and not doc.resolution_date:
+            doc.agreement_status = "Resolution Due"
+        else:
+            doc.agreement_status = "Fulfilled"
 
     def is_first_response_failed(self, doc: Document):
         if not doc.first_responded_on:
-            return get_datetime(doc.response_by) < now_datetime()
+            return get_datetime(doc.response_by) < self.get_active_ticket_time(doc)
         return get_datetime(doc.response_by) < get_datetime(doc.first_responded_on)
 
     def is_resolution_failed(self, doc: Document):
         if not self.apply_sla_for_resolution or not doc.resolution_by:
             return
         if not doc.resolution_date:
-            return get_datetime(doc.resolution_by) < now_datetime()
+            return get_datetime(doc.resolution_by) < self.get_active_ticket_time(doc)
         return get_datetime(doc.resolution_by) < get_datetime(doc.resolution_date)
+
+    def get_active_ticket_time(self, doc: Document):
+        """Hold time is credited only on resume, so an on-hold ticket is measured
+        against when it went on hold."""
+        return get_datetime(doc.on_hold_since) if doc.on_hold_since else now_datetime()
 
     def calc_time(
         self,
