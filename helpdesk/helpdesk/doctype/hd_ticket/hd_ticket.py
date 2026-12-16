@@ -1284,13 +1284,13 @@ def has_permission(doc, user=None):
         except:
             return False
 
-    teams = get_agents_team()
+    teams = get_agents_team(user)
     if any([team.get("ignore_restrictions") for team in teams]):
         return True
 
     team_names = [t.team_name for t in teams]
     exists = frappe.db.exists(
-        "HD Team Member", {"parent": ["in", team_names], "user": frappe.session.user}
+        "HD Team Member", {"parent": ["in", team_names], "user": user}
     )
     if exists and doc.get("agent_group") in team_names:
         return True
@@ -1329,7 +1329,7 @@ def permission_query(user):
         "HD Settings", "do_not_restrict_tickets_without_an_agent_group"
     )
 
-    teams = get_agents_team()
+    teams = get_agents_team(user)
 
     if show_tickets_without_team:
         query += " OR (`tabHD Ticket`.agent_group is null OR `tabHD Ticket`.agent_group = '')"
